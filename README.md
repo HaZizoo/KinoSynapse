@@ -18,12 +18,55 @@ The whole app is **zero-config**: a clean clone starts with no API keys, no Mong
 - **Storage fallback** — MongoDB when available, in-memory repository when it is not.
 - **Resilience** — request timeouts, error boundary, abortable requests, image fallbacks, and a mobile-first accessible UI.
 
+## Screenshots
+
+Screenshots are not committed yet. Add them under `docs/screenshots/` and uncomment the
+matching references below.
+
+<!--
+![Latest releases dashboard](docs/screenshots/dashboard.png)
+![AI semantic search](docs/screenshots/ai-search.png)
+![Movie detail page](docs/screenshots/movie-detail.png)
+-->
+
 ## Stack
 
 - **Client:** React 19, TypeScript 5 (strict), Vite 8, Tailwind CSS v4, React Router 7
 - **Server:** Node.js 20+, TypeScript 5 (strict), Express 5, Mongoose 9, JWT, bcrypt, Zod
 - **Data:** MongoDB (optional), TMDB API v3 (optional)
 - **AI:** any OpenAI-compatible chat-completions provider (optional)
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph browser["Browser"]
+    UI["React 19 + TypeScript<br/>Vite · Tailwind CSS 4 · React Router 7"]
+  end
+
+  subgraph api["Express 5 API · Node.js 20+"]
+    Routes["Routes + Zod validation<br/>JWT auth · rate limits"]
+    TmdbService["tmdb.ts<br/>timeouts + catalog fallback"]
+    LlmService["llm.ts<br/>interpretation + daily budget"]
+    Repositories["repositories<br/>Mongo or in-memory"]
+  end
+
+  TMDB[("TMDB API v3")]
+  LLM[("OpenAI-compatible LLM")]
+  MongoDB[("MongoDB")]
+  Catalog[("Offline catalog<br/>18 films")]
+  Memory[("In-memory store")]
+
+  UI -->|"/api/* JSON · Vite proxy"| Routes
+  Routes --> TmdbService
+  Routes --> LlmService
+  Routes --> Repositories
+  TmdbService -->|"live data"| TMDB
+  LlmService -->|"chat completions"| LLM
+  Repositories -->|"Mongoose"| MongoDB
+  TmdbService -.->|"on failure"| Catalog
+  Repositories -.->|"on failure"| Memory
+```
 
 ## Quick start
 
@@ -101,7 +144,7 @@ Server and client keep their own scripts for focused work (`npm --prefix server 
 ├── client/                 React 19 + TypeScript + Vite frontend
 ├── server/                 Express 5 + TypeScript API
 │   └── src/services/       fallbackCatalog.ts (18-film offline catalog)
-├── .github/workflows/      CI: typecheck, tests, build on every push
+├── .github/workflows/      CI: typecheck, tests, build on pushes and PRs to main
 └── package.json            Root dev/build/typecheck/test scripts
 ```
 

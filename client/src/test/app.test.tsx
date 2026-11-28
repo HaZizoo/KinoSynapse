@@ -96,7 +96,7 @@ function respond(body: unknown, status = 200): Response {
   } as unknown as Response;
 }
 
-function installApiMock() {
+function installApiMock({ semanticStatus = 200 }: { semanticStatus?: number } = {}) {
   const watchlist: WatchlistItem[] = [];
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
@@ -117,6 +117,12 @@ function installApiMock() {
     }
 
     if (url.pathname === '/api/search/semantic' && method === 'POST') {
+      if (semanticStatus >= 400) {
+        return respond(
+          { error: { message: 'The AI search is unavailable right now.' } },
+          semanticStatus,
+        );
+      }
       return respond(semanticPayload);
     }
 
@@ -211,6 +217,39 @@ describe('KinoSynapse frontend', () => {
     );
     expect(searchCall).toBeTruthy();
     expect(JSON.parse(String(searchCall?.[1]?.body))).toEqual({ query: 'space cowboys' });
+  });
+
+  it('replaces stale results with a retryable error when semantic search fails', async () => {
+    const fetchMock = installApiMock({ semanticStatus: 503 });
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByText('The Matrix');
+
+    await user.type(
+      screen.getByLabelText('Describe the movie you want to watch'),
+      'space cowboys',
+    );
+    await user.click(screen.getByRole('button', { name: /interpret/i }));
+
+    const errorPanel = await screen.findByRole('alert');
+    expect(within(errorPanel).getByText(/AI search didn't answer/i)).toBeInTheDocument();
+    expect(
+      within(errorPanel).getByText('The AI search is unavailable right now.'),
+    ).toBeInTheDocument();
+
+    // The panel is the only role="alert"; the search bar must not echo the message.
+    expect(screen.getAllByText('The AI search is unavailable right now.')).toHaveLength(1);
+    expect(screen.queryByText('The Matrix')).not.toBeInTheDocument();
+
+    const semanticCalls = (): number =>
+      fetchMock.mock.calls.filter(([url]) => String(url).includes('/api/search/semantic'))
+        .length;
+    expect(semanticCalls()).toBe(1);
+
+    await user.click(screen.getByRole('button', { name: /try again/i }));
+
+    await waitFor(() => expect(semanticCalls()).toBe(2));
   });
 
   it('loads cast, ratings, and trailer on the movie detail route', async () => {

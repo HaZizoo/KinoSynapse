@@ -10,7 +10,7 @@ const JWT_AUDIENCE = 'kinosynapse-client';
 export function signToken(userId: string): string {
   return jwt.sign({}, env.JWT_SECRET, {
     subject: String(userId),
-    expiresIn: env.JWT_EXPIRES_IN as SignOptions['expiresIn'],
+    expiresIn: env.JWT_EXPIRES_IN as NonNullable<SignOptions['expiresIn']>,
     issuer: JWT_ISSUER,
     audience: JWT_AUDIENCE,
     algorithm: 'HS256',
