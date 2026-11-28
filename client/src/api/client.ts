@@ -16,7 +16,7 @@ const REQUEST_TIMEOUT_MS = 20_000;
 
 export class ApiError extends Error {
   readonly status: number;
-  readonly details?: ApiErrorDetail[];
+  readonly details: ApiErrorDetail[] | undefined;
 
   constructor(message: string, status = 0, details?: ApiErrorDetail[]) {
     super(message);
@@ -65,7 +65,7 @@ async function request<T>(path: string, { method = 'GET', body, token, signal }:
     response = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? null : JSON.stringify(body),
       signal: controller.signal,
     });
     if (response.status !== 204) {

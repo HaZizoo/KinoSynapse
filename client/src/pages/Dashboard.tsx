@@ -21,6 +21,7 @@ interface Feed {
 interface SearchState {
   query: string;
   pending: boolean;
+  failed: boolean;
   error: string;
   interpretation: QueryInterpretation | null;
 }
@@ -33,7 +34,13 @@ interface EmptyStateConfig {
 }
 
 const EMPTY_FEED: Feed = { mode: 'latest', items: [], page: 0, totalPages: 1, totalResults: 0 };
-const EMPTY_SEARCH: SearchState = { query: '', pending: false, error: '', interpretation: null };
+const EMPTY_SEARCH: SearchState = {
+  query: '',
+  pending: false,
+  failed: false,
+  error: '',
+  interpretation: null,
+};
 
 export default function Dashboard() {
   const [input, setInput] = useState('');
@@ -108,6 +115,8 @@ export default function Dashboard() {
           ...current,
           pending: false,
           error: 'Describe what you want to watch in at least 2 characters.',
+          // Leave `failed` untouched: resetting it here would reveal results the
+          // failed search was supposed to replace.
         }));
         return;
       }
@@ -115,7 +124,7 @@ export default function Dashboard() {
       const controller = beginRequest();
       const requestId = ++requestRef.current;
       setFeedStatus('ready');
-      setSearch({ query, pending: true, error: '', interpretation: null });
+      setSearch({ query, pending: true, failed: false, error: '', interpretation: null });
       setMoreError('');
       setLoadingMore(false);
 
@@ -135,11 +144,18 @@ export default function Dashboard() {
           query,
           pending: false,
           error: '',
+          failed: false,
           interpretation: data.interpretation,
         });
       } catch (error) {
         if (isAbortError(error) || requestId !== requestRef.current) return;
-        setSearch({ query, pending: false, error: errorMessage(error), interpretation: null });
+        setSearch({
+          query,
+          pending: false,
+          failed: true,
+          error: errorMessage(error),
+          interpretation: null,
+        });
       }
     },
     [beginRequest],
@@ -193,7 +209,9 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return undefined;
-    if (feedStatus !== 'ready' || search.pending || loadingMore || !hasMore) return undefined;
+    if (feedStatus !== 'ready' || search.pending || search.failed || loadingMore || !hasMore) {
+      return undefined;
+    }
 
     const node = sentinelRef.current;
     if (!node) return undefined;
@@ -207,7 +225,7 @@ export default function Dashboard() {
 
     observer.observe(node);
     return () => observer.disconnect();
-  }, [feedStatus, search.pending, loadingMore, hasMore, loadMore]);
+  }, [feedStatus, search.pending, search.failed, loadingMore, hasMore, loadMore]);
 
   const isSemantic = feed.mode === 'semantic';
   const showSearchSkeleton = search.pending;
@@ -258,7 +276,7 @@ export default function Dashboard() {
         onChange={setInput}
         onSubmit={(value) => void handleSearch(value)}
         pending={search.pending}
-        error={search.error}
+        error={search.failed ? '' : search.error}
       />
 
       <div className="mx-auto max-w-[1440px] px-4 pb-20 pt-8 sm:px-6 sm:pt-10 lg:px-10">
@@ -273,14 +291,14 @@ export default function Dashboard() {
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-line pb-4">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
-              {sectionEyebrow}
+              {search.failed ? 'Search failed' : sectionEyebrow}
             </p>
             <h2 className="mt-1 font-display text-4xl leading-none text-cream sm:text-5xl">
-              {sectionTitle}
+              {search.failed ? 'Search unavailable' : sectionTitle}
             </h2>
           </div>
           <div className="flex items-center gap-3 pb-1 text-xs text-muted">
-            {feedStatus === 'ready' && !search.pending ? (
+            {feedStatus === 'ready' && !search.pending && !search.failed ? (
               <span>
                 <strong className="font-medium text-cream">
                   {feed.totalResults.toLocaleString()}
@@ -295,7 +313,13 @@ export default function Dashboard() {
               ) : (
                 <ArrowDownWideNarrow className="size-3.5" aria-hidden="true" />
               )}
-              {showSearchSkeleton ? 'AI search' : isSemantic ? 'AI interpreted' : 'Newest first'}
+              {showSearchSkeleton
+                ? 'AI search'
+                : search.failed
+                  ? 'Unavailable'
+                  : isSemantic
+                    ? 'AI interpreted'
+                    : 'Newest first'}
             </span>
           </div>
         </div>
@@ -307,6 +331,23 @@ export default function Dashboard() {
             </p>
             <MovieGridSkeleton count={10} />
           </>
+        ) : search.failed ? (
+          <div>
+            <ErrorState
+              title="The AI search didn't answer."
+              message={search.error || 'The semantic search failed. Please try again.'}
+              onRetry={() => void handleSearch(search.query)}
+            />
+            <div className="mt-4 flex justify-start px-6">
+              <button
+                type="button"
+                onClick={clearSearch}
+                className="border border-line px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-cream transition hover:border-accent hover:text-accent"
+              >
+                Clear AI search
+              </button>
+            </div>
+          </div>
         ) : feedStatus === 'error' ? (
           <ErrorState
             title="The projector jammed."
@@ -319,7 +360,7 @@ export default function Dashboard() {
           <MovieGrid movies={feed.items} />
         )}
 
-        {hasMore && feedStatus === 'ready' && !search.pending ? (
+        {hasMore && feedStatus === 'ready' && !search.pending && !search.failed ? (
           <div ref={sentinelRef} className="mt-12 flex flex-col items-center gap-3">
             <button
               type="button"
